@@ -1,0 +1,7 @@
+# dsh-rtk-plugin bundle patch: inserts the RTK tool row into a profile's
+# layer stack. The row mounts this package, which registers the `rtk` model
+# tool through ctx.tools. Row id `rtk` is addressable by later user patches
+# (e.g. `- id: rtk / disabled: true` in the profile's cordis.patch.yml).
+- insert:
+    - id: rtk
+      name: 'dsh-rtk-plugin'
