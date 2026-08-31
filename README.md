@@ -89,17 +89,66 @@ grep pattern file.txt # no-rtk   # or: # raw
 
 Either marker lets the call through.
 
+## Settings UI (enable/disable)
+
+Since 0.3.0 the plugin exposes a persisted toggle in the browser, like `dsh-simple-english`:
+
+- **Composer chip** (`conversation.input.left`) — label `RTK: On/Off`, always visible while typing. Click to flip `enabled`.
+- **Settings > General** row — shows RTK title, hint, enabled toggle, guard toggle, and rtkPath input.
+- **Settings > Plugins** card — same controls inside the plugins configurable tab (`settings.plugin.item`), so the plugin appears where you expect it.
+
+All three read and write through `/api/dsh-rtk/{describe,mutate}` (loopback-only) and persist to `~/.dsh/settings.yaml`:
+
+```yaml
+rtk:
+  enabled: true      # master switch — when false, tool advises to enable and guard is off
+  guardBash: true    # when true, single bash with wrappable tokens is denied
+  rtkPath: rtk       # binary path, e.g. /opt/homebrew/bin/rtk
+```
+
+The settings layer resolves as: schema defaults → composition `base` (your `cordis.patch.yml` `config`) → user document (`settings.yaml`). Changing the UI re-shapes the very next model step via system prompt and guard.
+
+i18n: the client detects `navigator.language` and shows labels in English, Chinese (zh), or Portuguese (pt).
+
+Disable via code still works:
+
+```yaml
+- id: rtk
+  disabled: true
+```
+
+Or via CLI:
+
+```sh
+dsh plugin --profile web disable dsh-rtk-plugin
+dsh plugin --profile web enable dsh-rtk-plugin
+```
+
+## System prompt (always use RTK)
+
+When `enabled` is true, the plugin registers a system prompt section `tool:rtk` at `order` 106 (near tool guidance):
+
+> RTK (Reusable Token Kompressor) is installed. Prefer the rtk tool for token-optimized output over raw bash. Use rtk read for file reads (cat maps to read), rtk grep/rg for search, rtk ls/find for listings, rtk git for git status/log/diff, plus rtk json, smart, diff, log, wc, deps, err, test, summary. Single bash commands with wrappable tokens (grep, rg, ls, cat, git, wc, find) will be denied — retry as rtk <subcommand> without leading rtk. Compound, piped, or multi-line commands run raw. Append '# no-rtk' or '# raw' to force raw output. rtk gain tracking needs workspace-write and may fail under sandbox — expected, not a bug.
+
+When `enabled` is false, the section returns empty string and leaves no residue. When `guardBash` is false, the prompt says "Guard is off: rtk is opt-in, but prefer it".
+
+This matches RTK upstream's hook behavior — the model should always use RTK for single commands that RTK wraps, and fall back to raw bash only for pipes/compounds or explicit bypass.
+
 ## Configuration
 
-The bundle row accepts options via the profile's `cordis.patch.yml`:
+The bundle row accepts options via the profile's `cordis.patch.yml` (the `base` layer that seeds the settings namespace on first run):
 
 ```yaml
 - id: rtk
   name: 'dsh-rtk-plugin'
   config:
+    enabled: true                     # default: true — set false to start disabled
     rtkPath: /opt/homebrew/bin/rtk   # default: 'rtk' (PATH resolution)
     guardBash: true                   # default: true — set false to keep rtk opt-in
 ```
+
+After first start you can edit the same keys in Settings UI instead of YAML — the UI writes to `~/.dsh/settings.yaml` and survives restarts.
+
 
 ## Notes and limitations
 
