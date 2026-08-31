@@ -1,6 +1,6 @@
 {
   "name": "dsh-rtk-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "RTK (Reusable Token Kompressor) tool for DeepSeek Harness — token-optimized CLI proxy exposing read/ls/git/grep/err/test/json and more through the standard shell sandbox.",
   "type": "module",
   "main": "index.js",

@@ -17,14 +17,64 @@ const name = "rtk-tool";
 
 // Hard dependencies: the plugin parks (waits) until the host composition
 // provides the tool registry, a shell executor, and the DSH_* env collector.
-const inject = ["tools", "shell", "shellEnv"];
+const inject = ["tools", "shell", "shellEnv", "systemPrompt"];
 
 /** Runtime configuration schema. */
 const Config = z.object({
   // Path or name of the rtk binary. Defaults to PATH resolution; override
   // when rtk lives somewhere the shell executor's PATH does not include.
   rtkPath: z.string().default("rtk"),
+  // Enforce RTK as the default for wrapped commands: when true the plugin
+  // registers a tools/guard that denies bash calls for single commands that
+  // map 1:1 to RTK wrappers unless the command contains the bypass marker.
+  guardBash: z.boolean().default(true),
 });
+
+/**
+ * Subcommands where RTK is a clear token win and 1:1 wrapper fidelity is
+ * safe. Keep the set minimal — compound/piped commands are exempt.
+ */
+const WRAPPABLE = new Set(["grep", "rg", "ls", "cat", "git", "wc", "find"]);
+const BYPASS_RE = /#\s*(no-rtk|raw)\b/;
+const CAT_TO_READ = { cat: "read" };
+
+function hasCompoundSyntax(cmd) {
+  if (cmd.includes("\n")) return true;
+  return /(?:\|\||&&|[|;`><()])/.test(cmd);
+}
+
+function firstToken(cmd) {
+  const parts = cmd.trim().split(/\s+/);
+  let i = 0;
+  while (i < parts.length) {
+    const t = parts[i];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=.*/.test(t) || t === "sudo" || t === "env") {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  if (i >= parts.length) return "";
+  let tok = parts[i];
+  const slash = tok.lastIndexOf("/");
+  if (slash !== -1) tok = tok.slice(slash + 1);
+  return tok;
+}
+
+/** Pure helper for tests: returns a denial reason or undefined. */
+function guardReason(command) {
+  if (typeof command !== "string") return undefined;
+  const trimmed = command.trim();
+  if (trimmed.length === 0) return undefined;
+  if (BYPASS_RE.test(trimmed)) return undefined;
+  if (hasCompoundSyntax(trimmed)) return undefined;
+  const tok = firstToken(trimmed);
+  if (!WRAPPABLE.has(tok)) return undefined;
+  const rtkSub = CAT_TO_READ[tok] ?? tok;
+  const rest = trimmed.slice(trimmed.indexOf(tok) + tok.length).trim();
+  const rtkCmd = rest.length > 0 ? `${rtkSub} ${rest}` : rtkSub;
+  return `Route '${tok}' through the rtk tool for token-optimized output. Retry as rtk command '${rtkCmd}' (or append '# no-rtk' to the bash command to use raw output).`;
+}
 
 /** Rendered tool description — the tested text from the dynamic plugin. */
 function toolDescription() {
@@ -85,10 +135,24 @@ function renderResult(result) {
   return body + markers.join("\n");
 }
 
-/** Register the `rtk` tool. */
+/** Register the `rtk` tool and optional routing guard. */
 function apply(ctx, config = {}) {
   const resolved = Config(config);
   const rtkPrefix = quoteRtkPath(resolved.rtkPath);
+
+  if (resolved.guardBash) {
+    ctx.systemPrompt.section({
+      name: "tool:rtk",
+      order: 106,
+      text: "Route single-command shell reads through the rtk tool (grep, rg, ls, cat via read, git, wc, find) for token-optimized output. A tools/guard denies bare bash for those commands — retry as an rtk call (cat maps to read). Append '# no-rtk' to a bash command only when raw output is explicitly required; pipes and compound commands run raw.",
+    });
+    ctx.tools.guard((exec) => {
+      if (exec.name !== "bash") return undefined;
+      const args = exec.arguments;
+      const cmd = args !== null && typeof args === "object" ? args.command : undefined;
+      return guardReason(typeof cmd === "string" ? cmd : "");
+    });
+  }
 
   ctx.tools.register(
     defineTool({
@@ -207,4 +271,4 @@ function apply(ctx, config = {}) {
   );
 }
 
-export { Config, apply, inject, name };
+export { Config, WRAPPABLE, apply, guardReason, inject, name };

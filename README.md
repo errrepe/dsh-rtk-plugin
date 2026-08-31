@@ -68,15 +68,37 @@ Or disable just the row in the profile's `cordis.patch.yml`:
   disabled: true
 ```
 
+## Default routing (enforced)
+
+By default (`guardBash: true`) **every single bash command** whose first word
+maps 1:1 to an RTK wrapper (`grep`, `rg`, `ls`, `cat`→`read`, `git`, `wc`,
+`find`) is **denied** at the `tools/guard` layer. The denial message tells the
+model to retry through the `rtk` tool:
+
+> `Route 'grep' through the rtk tool ... Retry as rtk command 'grep …'`
+
+Compound or piped commands (`|`, `&&`, `;`, `` ` ``, `$(`, `>`, `<`, `(`) and
+multi-line scripts are **exempt** — RTK cannot wrap them, so they run raw.
+
+**Explicit opt-out:** when the model really needs raw output, it appends a
+shell comment that the guard checks for:
+
+```sh
+grep pattern file.txt # no-rtk   # or: # raw
+```
+
+Either marker lets the call through.
+
 ## Configuration
 
-The bundle row accepts one option via the profile's `cordis.patch.yml`:
+The bundle row accepts options via the profile's `cordis.patch.yml`:
 
 ```yaml
 - id: rtk
   name: 'dsh-rtk-plugin'
   config:
     rtkPath: /opt/homebrew/bin/rtk   # default: 'rtk' (PATH resolution)
+    guardBash: true                   # default: true — set false to keep rtk opt-in
 ```
 
 ## Notes and limitations
